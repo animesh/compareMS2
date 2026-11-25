@@ -336,6 +336,7 @@ This branch separates automated unit/parity test suites, Thermo `.raw`-to-`.mgf`
 - Large LC-MS/MS spectrum count numerical stability (`N > 200,000` using cached log-factorials and Lanczos `logGamma`).
 - Benjamini-Hochberg step-up FDR monotonicity and original-order preservation.
 - Haldane–Anscombe continuity correction (`OR (HA)`) vs exact `Inf`/`0` odds ratios on zero cells, single-category libraries, Top-N capped totals, and `Infinity` distance / `0` similarity rows with zero `NaN`s.
+- Precedence of filter-eligible `datasetACompared`/`datasetBCompared` counts over raw QC totals (with Top-N-capped QC fallback for legacy JSONs) and `createEnrichmentRunner` coalesced off-thread `worker_threads` execution.
 
 ```bash
 node --test test/enrichment.test.js
@@ -348,6 +349,7 @@ node --test test/enrichment.test.js
 - Consecutive alignment tabs (`\t\t\t`), leading tabs, UTF-8 BOM (`\uFEFF`), and CR-only (`\r`) endings.
 - Unused entry pruning without colliding on mapped species names, empty species columns, and `null`/`""`/missing mapping paths.
 - Windows (`\`) and POSIX (`/`) path prefixes, case-insensitive lookup fallback with exact-case precedence, replicate pooling, and end-to-end parity against `compareMS2_to_distance_matrices.exe`.
+- Live integration checks verifying `external_binaries/compareMS2.exe` emits `datasetACompared`/`datasetBCompared` and `external_binaries/compareMS2_to_distance_matrices.exe` handles `"INF"` distances (`null` in JSON, `?` in NEXUS).
 
 ```bash
 node --test test/enrichment.test.js test/sample2species.test.js

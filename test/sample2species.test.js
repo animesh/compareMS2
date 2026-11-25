@@ -51,6 +51,9 @@ function loadComparisons2Distance() {
             if (mod === './enrichment.js') {
                 return enrichment;
             }
+            if (mod === './enrichment-runner.js') {
+                return require('../src/enrichment-runner.js');
+            }
             if (mod === './sample2species.js') {
                 return { readSample2Species };
             }
@@ -331,6 +334,82 @@ test('End-to-end parity between compareMS2_to_distance_matrices.exe and spectra2
         assert.equal(s2sMap['unmapped.mgf'], 'unmapped.mgf');
         assert.ok(goSpecies.includes('unmapped'));
         assert.equal(goSpecies.includes(''), false);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+function buildTestMgf(scans) {
+    const lines = [];
+    for (const { scan, rt, peaks = 25, base = 5000 } of scans) {
+        lines.push('BEGIN IONS', `SCANS=${scan}`, `RTINSECONDS=${rt}`, 'PEPMASS=500.25', 'CHARGE=2+');
+        for (let p = 0; p < peaks; p++) {
+            lines.push(`${150 + p * 10}.0 ${base + p * 10}.0`);
+        }
+        lines.push('END IONS');
+    }
+    return lines.join('\n') + '\n';
+}
+
+test('Live compareMS2.exe emits dataset*Compared and compareMS2_to_distance_matrices.exe handles INF JSON distances', () => {
+    const cmpExe = path.join(__dirname, '..', 'external_binaries', 'compareMS2.exe');
+    const dmExe = path.join(__dirname, '..', 'external_binaries', 'compareMS2_to_distance_matrices.exe');
+    if (process.platform !== 'win32' || !fs.existsSync(cmpExe) || !fs.existsSync(dmExe)) {
+        return;
+    }
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cms2-elig-inf-'));
+    try {
+        const mgfA = path.join(dir, 'a.mgf');
+        const mgfB = path.join(dir, 'b.mgf');
+        const mgfC = path.join(dir, 'c.mgf');
+        fs.writeFileSync(mgfA, buildTestMgf([
+            { scan: 1, rt: 10, peaks: 25 },
+            { scan: 2, rt: 20, peaks: 3 },
+            { scan: 4, rt: 40, peaks: 25 },
+            { scan: 5, rt: 50, peaks: 25 },
+        ]), 'utf8');
+        fs.writeFileSync(mgfB, buildTestMgf([
+            { scan: 4, rt: 40, peaks: 25 },
+            { scan: 5, rt: 50, peaks: 25 },
+        ]), 'utf8');
+        fs.writeFileSync(mgfC, buildTestMgf([
+            { scan: 1, rt: 10, peaks: 25 },
+        ]), 'utf8');
+
+        const abJson = path.join(dir, 'ab.json');
+        const acJson = path.join(dir, 'ac.json');
+        execFileSync(cmpExe, [
+            '-A', mgfA, '-B', mgfB, '-W', '2,10', '-I', '20',
+            '-o', path.join(dir, 'ab.txt'), '-J', abJson,
+        ], { stdio: 'pipe' });
+        execFileSync(cmpExe, [
+            '-A', mgfA, '-B', mgfC, '-W', '2,10', '-I', '20', '-d', '2',
+            '-o', path.join(dir, 'ac.txt'), '-J', acJson,
+        ], { stdio: 'pipe' });
+
+        const ab = JSON.parse(fs.readFileSync(abJson, 'utf8'));
+        const ac = JSON.parse(fs.readFileSync(acJson, 'utf8'));
+        assert.equal(ab.datasetAQC, 4);
+        assert.equal(ab.datasetBQC, 2);
+        assert.equal(ab.datasetACompared, 2);
+        assert.equal(ab.datasetBCompared, 2);
+        assert.equal(ac.datasetBQC, 1);
+        assert.equal(ac.datasetBCompared, 0);
+        assert.equal(ac.setDistance, 'INF');
+
+        const listPath = writeTempMapping(dir, 'list.txt', `${abJson}\n${acJson}\n`);
+        const dmStem = path.join(dir, 'dm');
+        execFileSync(dmExe, ['-i', listPath, '-o', dmStem, '-J', '-n'], { stdio: 'pipe' });
+
+        const dm = JSON.parse(fs.readFileSync(dmStem + '.json', 'utf8'));
+        assert.equal(dm.distanceMatrix.species.length, 3);
+        assert.equal(typeof dm.distanceMatrix.distances[0][0], 'number');
+        assert.ok(Math.abs(dm.distanceMatrix.distances[0][0] - ab.setDistance) < 1e-9);
+        assert.equal(dm.distanceMatrix.distances[1][0], null);
+        assert.equal(dm.distanceMatrix.distances[1][1], null);
+        const nex = fs.readFileSync(dmStem + '.nexus', 'utf8');
+        assert.ok(nex.includes('?\t'));
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }

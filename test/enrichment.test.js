@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: MIT
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 
+const enrichment = require('../src/enrichment.js');
 const {
     fisherExactTest,
     benjaminiHochberg,
     computeLibraryEnrichment,
     enrichmentToTSV,
-} = require('../src/enrichment.js');
+} = enrichment;
+const { createEnrichmentRunner } = require('../src/enrichment-runner.js');
 
 test('Substack / Wikipedia / R fisher.test example: fisherExactTest(1, 9, 11, 3)', () => {
     // R: fisher.test(rbind(c(1, 9), c(11, 3)), alternative = "less")$p.value == 0.001379728
@@ -114,4 +119,98 @@ test('Top-N capped totals and Infinity distance / 0 similarity edge case produce
     const tsv = enrichmentToTSV(res);
     assert.ok(!tsv.includes('NaN'), `unexpected NaN in TSV:\n${tsv}`);
     assert.ok(tsv.includes('Inf_Dist\t1\tInf\t0\t'));
+});
+
+function loadS2SComparisons2Distance() {
+    const s2sSrcPath = path.join(__dirname, '..', 'src', 'main-spectra2species.js');
+    const src = fs.readFileSync(s2sSrcPath, 'utf8');
+    const sandbox = {
+        require: (mod) => {
+            if (mod === 'electron') {
+                return { BrowserWindow: {}, ipcMain: { on: () => {} }, dialog: {} };
+            }
+            if (mod === './main-common.js') {
+                return {
+                    llog: () => {}, elog: () => {}, setActivity: () => {}, buildCmdArgs: () => [],
+                    getHashName: () => ({}), getCPUCount: () => 1, safeWindowSend: () => {},
+                    isWindowValid: () => true, cleanupWindowResources: () => {},
+                    addActiveProcess: () => {}, removeActiveProcess: () => {},
+                    compareDirName: 'compareresult', getLogFilePath: () => '',
+                };
+            }
+            if (mod === './parallelization-manager.js') return { getParallelizationManager: () => ({}) };
+            if (mod === './enrichment.js') return enrichment;
+            if (mod === './enrichment-runner.js') return { createEnrichmentRunner };
+            if (mod === './sample2species.js') return require('../src/sample2species.js');
+            return require(mod);
+        },
+        exports: {},
+        module: { exports: {} },
+        __dirname: path.dirname(s2sSrcPath),
+        process, console, Set, Map, Object, Array, Number, Math, JSON, Error,
+    };
+    vm.runInNewContext(src + '\nexports._comparisons2Distance = comparisons2Distance;', sandbox);
+    return sandbox.exports._comparisons2Distance;
+}
+
+test('Eligible compared counts (datasetACompared/datasetBCompared) take precedence over QC counts', () => {
+    const comparisons2Distance = loadS2SComparisons2Distance();
+    const query = '/data/query.mgf';
+    const s2s = { 'eligible.mgf': 'Species_Eligible', 'legacy.mgf': 'Species_Legacy' };
+    const distMap = comparisons2Distance(query, [
+        {
+            sample1: query,
+            sample2: '/data/eligible.mgf',
+            distance: 0.25,
+            nrGtCutoff: 10,
+            nrComparisons: 50,
+            datasetAQC: 1000,
+            datasetBQC: 1000,
+            datasetACompared: 40,
+            datasetBCompared: 60,
+        },
+        {
+            sample1: query,
+            sample2: '/data/legacy.mgf',
+            distance: 1.0,
+            nrGtCutoff: 5,
+            nrComparisons: 50,
+            datasetAQC: 100,
+            datasetBQC: 80,
+        },
+    ], s2s, null, 50);
+
+    assert.equal(distMap.length, 2);
+    assert.equal(distMap[0].species, 'Species_Eligible');
+    assert.equal(distMap[0].enrichment.a + distMap[0].enrichment.b, 100);
+    assert.equal(distMap[1].species, 'Species_Legacy');
+    assert.equal(distMap[1].enrichment.a + distMap[1].enrichment.b, 100);
+});
+
+test('createEnrichmentRunner runs off main thread, coalesces bursts, and resolves final snapshot', async () => {
+    const streamed = [];
+    const runner = createEnrichmentRunner({
+        onResult: (res) => streamed.push(res),
+    });
+
+    const finalInput = [
+        { species: 'Salmo_salar', distance: 0.05, similarity: 0.9524, matched: 90, total: 100, comparisons: 500, sampleCount: 1 },
+        { species: 'Gadus_morhua', distance: 1.5, similarity: 0.4, matched: 10, total: 100, comparisons: 500, sampleCount: 1 },
+    ];
+
+    try {
+        for (let i = 1; i <= 20; i++) {
+            runner.schedule([
+                { species: `Cat_${i}`, distance: 0.1 * i, similarity: 0.5, matched: i, total: 50, comparisons: 100, sampleCount: 1 },
+                { species: 'Bg', distance: 2.0, similarity: 0.3, matched: 2, total: 50, comparisons: 100, sampleCount: 1 },
+            ]);
+        }
+
+        const finalResult = await runner.computeFinal(finalInput);
+        const expected = computeLibraryEnrichment(finalInput);
+        assert.deepEqual(finalResult, expected);
+        assert.ok(runner.getStats().dispatches <= 3, `expected coalesced <=3 dispatches, got ${runner.getStats().dispatches}`);
+    } finally {
+        await runner.terminate();
+    }
 });
