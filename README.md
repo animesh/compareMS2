@@ -376,3 +376,16 @@ go build -o compare_batch.exe pipeline/compare_batch.go
 .\compare_batch.exe -lib-dir <library_mgf> -query-dir <raw_mgf> -out-dir <json_out> -workers 20 -p 0.02 -r 180 -c 0.85 -s 0.6 -n 0 -m 100000,0 -I 20 -d 2
 node pipeline/summarize_enrichment.js --json-dir <json_out> --lib-dir <library_mgf> --sample2species pipeline/sample_to_species.txt --query-manifest <query_manifest.tsv> --out-dir <results_dir> --top-n -1
 ```
+
+### 7.5 Parameter Sweep & Reproducibility Report
+
+- `pipeline/sweep_params.go` + `pipeline/prep_*.json`: In-memory parameter sweep engine executing Phases `2A` (`prep_2a.json`, 1,764 matching configs), `2B` (`prep_2b.json`, 23 preprocessing variants × 140 grids), `2C_screen` (`prep_2c_screen.json`), and `2C_confirm` (`prep_2c_confirm.json`), with `-verify-baseline` validating exact agreement against `compareMS2.exe`.
+- `pipeline/analyze_sweep.py` & `pipeline/compare_baseline_vs_best.py`: Composite scoring, sensitivity slicing, leaderboard generation, and `98 × 33` baseline-vs-best comparison across `all_queries_top_matches.tsv` and per-query enrichment TSVs.
+- `pipeline/parameter_sweep_report.md`: Complete end-to-end documentation (environment, git commits, command lines, parameter grids, sensitivity tables, and cohort metrics) to replicate all results.
+
+```powershell
+go build -o sweep_params.exe pipeline/sweep_params.go
+.\sweep_params.exe -lib-dir <library_mgf> -query-dir <raw_mgf> -prep-json pipeline/prep_2a.json -out-tsv stage1_matching_sweep.tsv
+python pipeline/analyze_sweep.py stage1_matching_sweep.tsv --out-leaderboard sweep_leaderboard.tsv
+python pipeline/compare_baseline_vs_best.py --baseline-dir <baseline_dir> --best-dir <best_dir> --out-tsv baseline_vs_best_comparison.tsv
+```
