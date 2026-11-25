@@ -23,6 +23,7 @@ compareMS2 calculates the global similarity between tandem mass spectrometry dat
 [4. compareMS2 tutorial](#4-compareMS2-tutorial)  
 [5. Acknowledgements ](#5-Acknowledgements)  
 [6. Further reading](#6-Further-reading)  
+[7. Testing & Reproducible Validation Pipeline (`testing-and-pipeline` branch)](#7-Testing--Reproducible-Validation-Pipeline-testing-and-pipeline-branch)  
 
 ## 1. Introduction
 
@@ -321,3 +322,21 @@ Identifying Proteins in Zebrafish Embryos Using Spectral Libraries Generated fro
 Authentication of Fish Products by Large-Scale Comparison of Tandem Mass Spectra. Wulff  T, Nielsen ME, Deelder AM, Jessen F and Palmblad M, *J. Proteome Res.* **12(11)**:5253-5259, 2013, [doi.org/10.1021/pr4006525](https://doi.org/10.1021/pr4006525)
 
 Molecular phylogenetics by direct comparison of tandem mass spectra. Palmblad M and Deelder AM, *Rapid Commun. Mass Spectrom.* **26(7)**:728-732, 2012, [doi.org/10.1002/rcm.6162](https://doi.org/10.1002/rcm.6162)
+
+---
+
+## 7. Testing & Reproducible Validation Pipeline (`testing-and-pipeline` branch)
+
+This branch separates automated unit/parity test suites, Thermo `.raw`-to-`.mgf` conversion helpers, batch execution runners, and parameter-sweep reproducibility reports from the functional fixes on `dev`.
+
+### 7.1 Fisher's Exact Test Unit Tests
+
+`test/enrichment.test.js` verifies `src/enrichment.js` against reference exact-test values and edge cases (`fisherExactTest`, `benjaminiHochberg`, `computeLibraryEnrichment`, `enrichmentToTSV`):
+- Exact one-sided and two-sided hypergeometric p-values on the R `fisher.test` benchmark (`c(1, 9, 11, 3)`).
+- Large LC-MS/MS spectrum count numerical stability (`N > 200,000` using cached log-factorials and Lanczos `logGamma`).
+- Benjamini-Hochberg step-up FDR monotonicity and original-order preservation.
+- Haldane–Anscombe continuity correction (`OR (HA)`) vs exact `Inf`/`0` odds ratios on zero cells, single-category libraries, Top-N capped totals, and `Infinity` distance / `0` similarity rows with zero `NaN`s.
+
+```bash
+node --test test/enrichment.test.js
+```
