@@ -352,3 +352,15 @@ node --test test/enrichment.test.js
 ```bash
 node --test test/enrichment.test.js test/sample2species.test.js
 ```
+
+### 7.3 Thermo RAW-to-MGF Conversion & Pilot Verification
+
+The `pipeline/` scripts automate reproducible conversion from Thermo `.raw` files to `.mgf` via `RawRead` and verify exact JSON equivalence against `compareMS2.exe`:
+- `pipeline/convert_raws.py`: Runs `dotnet RawRead.dll` in parallel across `--workers`, validates `.mzFFT.txt` + trailing `END IONS`, concatenates centroid/profile MGF outputs, counts spectra and RT ranges, and writes manifest TSVs (`library_manifest.tsv`, `query_manifest.tsv`).
+- `pipeline/pilot_test.py`: Executes pilot conversion and baseline comparisons (`-A`, `-B`, `-J`) against reference `compareMS2.exe`.
+- `pipeline/verify_json_exact.py`: Verifies exact equality on dataset metadata, `datasetAQC`, `datasetBQC`, `nrComparisons`, `nrGtCutoff`, `setDistance` (`< 1e-12`), and all 200 `dotProdHistogram.count` bins.
+
+```bash
+python -m py_compile pipeline/convert_raws.py pipeline/pilot_test.py pipeline/verify_json_exact.py
+python pipeline/convert_raws.py --src-dir <raw_dir> --out-mgf-dir <mgf_dir> --manifest <manifest.tsv> --workers 8 --log convert.log
+```
