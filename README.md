@@ -340,3 +340,15 @@ This branch separates automated unit/parity test suites, Thermo `.raw`-to-`.mgf`
 ```bash
 node --test test/enrichment.test.js
 ```
+
+### 7.2 Sample-to-Species Unit & Go-Binary Parity Tests
+
+`test/sample2species.test.js` tests `src/sample2species.js` and `comparisons2Distance` (`src/main-spectra2species.js`) across all mapping edge cases and validates live output parity against `external_binaries/compareMS2_to_distance_matrices.exe`:
+- Clean 2-column LF/CRLF files, mixed trailing tabs (`\t`, `\t\t`), and extra 3+ metadata columns.
+- Consecutive alignment tabs (`\t\t\t`), leading tabs, UTF-8 BOM (`\uFEFF`), and CR-only (`\r`) endings.
+- Unused entry pruning without colliding on mapped species names, empty species columns, and `null`/`""`/missing mapping paths.
+- Windows (`\`) and POSIX (`/`) path prefixes, case-insensitive lookup fallback with exact-case precedence, replicate pooling, and end-to-end parity against `compareMS2_to_distance_matrices.exe`.
+
+```bash
+node --test test/enrichment.test.js test/sample2species.test.js
+```
