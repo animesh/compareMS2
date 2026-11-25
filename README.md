@@ -364,3 +364,15 @@ The `pipeline/` scripts automate reproducible conversion from Thermo `.raw` file
 python -m py_compile pipeline/convert_raws.py pipeline/pilot_test.py pipeline/verify_json_exact.py
 python pipeline/convert_raws.py --src-dir <raw_dir> --out-mgf-dir <mgf_dir> --manifest <manifest.tsv> --workers 8 --log convert.log
 ```
+
+### 7.4 High-Throughput Batch Comparison & Annotated Enrichment Aggregation
+
+- `pipeline/compare_batch.go`: Exact-compatible sparse Go batch engine implementing cached in-memory reference MGF loading, precursor `m/z` + RT indexing, `-verify-pair A,B,out` regression checking, and `-lib-dir` × `-query-dir` matrix comparisons producing `compareMS2`-compatible `.json` outputs (`3,234` pairs for `98 × 33` cohort).
+- `pipeline/summarize_enrichment.js`: Reuses `src/sample2species.js` and `src/enrichment.js` across pairwise JSON outputs to pool categories, compute Fisher's Exact Test + Haldane–Anscombe OR (HA) + Benjamini–Hochberg FDR, and export `per_query/*_enrichment.tsv`, `all_queries_top_matches.tsv`, `query_vs_library_similarity_matrix.tsv`, and `query_vs_library_fdr_matrix.tsv`.
+- `pipeline/sample_to_species.txt`: Curated 29-entry reference library `(file, species)` mapping (with unannotated files `A3.mgf`, `A9.mgf`, `B3.mgf`, `B9.mgf` falling back cleanly to their filenames).
+
+```powershell
+go build -o compare_batch.exe pipeline/compare_batch.go
+.\compare_batch.exe -lib-dir <library_mgf> -query-dir <raw_mgf> -out-dir <json_out> -workers 20 -p 0.02 -r 180 -c 0.85 -s 0.6 -n 0 -m 100000,0 -I 20 -d 2
+node pipeline/summarize_enrichment.js --json-dir <json_out> --lib-dir <library_mgf> --sample2species pipeline/sample_to_species.txt --query-manifest <query_manifest.tsv> --out-dir <results_dir> --top-n -1
+```
